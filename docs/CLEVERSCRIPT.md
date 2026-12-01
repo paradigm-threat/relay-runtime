@@ -19,7 +19,7 @@ Top-level **`import { … } from '@relay/…'`**. The global **`Relay`** is **`n
 
 | Module | Exports (summary) |
 |--------|-------------------|
-| `@relay/util` | `sortBy`, `take`, `prop`, `omitUndefined`, `slugify`, `uniqueId`, `includes`, `splitSentences`, `takeSentenceChunk` |
+| `@relay/util` | `sortBy`, `take`, `prop`, `omitUndefined`, `slugify`, `underscoresToSpaces`, `searchTopicSegment`, `uniqueId`, `includes`, `splitSentences`, `takeSentenceChunk` |
 | `@relay/path` | `basename`, `dirname`, `extname`, `join`, `split`, `normalizeRel`, `resolveRel`, `parentDir`, `siteHref`, `resolveEmbedSrc`, `resolveAssetUrl`, `rewriteMarkdownAssetUrls`, `portraitSiblingSrc`, `repoRelFromMediaSrc`, `safeImgDomId`, `readHashImgSrc`, `galleryImgHash`, `galleryDisplaySrc`, `portraitSiblingIfPresent`, `normalizeHttpHref`, `lookupHttpHref` |
 | `@relay/date` | `formatTiny` / `formatLong` / `formatFeed` / `sameDay` |
 | `@relay/catalog` | `parseNavIndexTxt`, `extractMarkdownHeadings`, `contentKind`, `buildDirTree`, `dirExpandPaths`, `dirTreeNode`, `dirTreeHasKids`, `autoIndexDirFromPath`, `shouldTryDirectoryIndex`, `dirIndexListing`, `nestTocItems`, `publishedFromBlogPath`, `neighborPaths`, `isFeelingLuckyCandidate`, `pickFeelingLuckyPath` |
@@ -298,4 +298,4 @@ When writing CleverScript for parked tips (SSR + hydrate):
 - Park tip tiers / catalog SSR anti-pattern: tip `hooks/CLEVERSCRIPT_TIP.md`
 - Gateway SSR HTML cache: `relay-gateway/docs/RELAY_POLICY_AND_PERFORMANCE.md`
 
-*Last updated: 2026-08-02*
+*Last updated: 2026-10-09*

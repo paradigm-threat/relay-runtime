@@ -1011,6 +1011,31 @@ pub fn util_slugify(title: &str) -> String {
     }
 }
 
+/// Decode `/search/{topic}` path segments and folder display titles: `_` → space.
+pub fn util_underscores_to_spaces(s: &str) -> String {
+    s.replace('_', " ")
+}
+
+/// Encode a free-text search query for `/search/{topic}`: trim, whitespace→`_`,
+/// keep `[A-Za-z0-9_-]` (case preserved). Inverse of `util_underscores_to_spaces`
+/// for the common path (does not re-insert characters stripped on encode).
+pub fn util_search_topic_segment(q: &str) -> String {
+    let raw = q.trim();
+    let mut out = String::new();
+    for c in raw.chars() {
+        if c.is_whitespace() {
+            if !out.is_empty() && !out.ends_with('_') {
+                out.push('_');
+            }
+            continue;
+        }
+        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+            out.push(c);
+        }
+    }
+    out
+}
+
 pub fn util_includes_str(arr: &[Value], item: &str) -> bool {
     for v in arr {
         if let Value::String(s) = v {
@@ -1097,6 +1122,22 @@ fn util_module() -> Value {
         "slugify".into(),
         Value::Native(|args| {
             Ok(Value::String(util_slugify(
+                &arg_str(args, 0).unwrap_or_default(),
+            )))
+        }),
+    );
+    m.insert(
+        "underscoresToSpaces".into(),
+        Value::Native(|args| {
+            Ok(Value::String(util_underscores_to_spaces(
+                &arg_str(args, 0).unwrap_or_default(),
+            )))
+        }),
+    );
+    m.insert(
+        "searchTopicSegment".into(),
+        Value::Native(|args| {
+            Ok(Value::String(util_search_topic_segment(
                 &arg_str(args, 0).unwrap_or_default(),
             )))
         }),
@@ -2298,7 +2339,7 @@ fn tts_module() -> Value {
             }
             if bases.is_empty() {
                 bases.push("https://iad1.relaygateway.net".into());
-                bases.push("https://sjc1.relaygateway.net".into());
+                bases.push("https://ord1.relaygateway.net".into());
                 bases.push("https://hkg1.relaygateway.net".into());
             }
             let voice_id = match opts.get("voiceId") {
@@ -3104,6 +3145,23 @@ mod tests {
         let (chunk2, next2) = util_take_sentence_chunk(&parts, next, 700);
         assert_eq!(chunk2, "Three? Tail");
         assert_eq!(next2, 4);
+    }
+
+    #[test]
+    fn util_search_topic_path_roundtrip() {
+        assert_eq!(util_underscores_to_spaces("bibi_death"), "bibi death");
+        assert_eq!(util_underscores_to_spaces("a__b"), "a  b");
+        assert_eq!(util_underscores_to_spaces(""), "");
+        assert_eq!(
+            util_search_topic_segment("  Bibi death!  "),
+            "Bibi_death"
+        );
+        assert_eq!(util_search_topic_segment("a  b\tc"), "a_b_c");
+        assert_eq!(util_search_topic_segment("ok-1_2"), "ok-1_2");
+        assert_eq!(
+            util_underscores_to_spaces(&util_search_topic_segment("bibi death")),
+            "bibi death"
+        );
     }
 
     #[test]

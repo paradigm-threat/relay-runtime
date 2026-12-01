@@ -56,7 +56,7 @@ fn date_from_and_iso() {
 fn relay_path_util_modules() {
     let src = r#"
 import { basename, join, normalizeRel, resolveRel, parentDir, siteHref, resolveAssetUrl, rewriteMarkdownAssetUrls, portraitSiblingSrc, repoRelFromMediaSrc, safeImgDomId, readHashImgSrc, galleryImgHash, galleryDisplaySrc, portraitSiblingIfPresent } from '@relay/path';
-import { take, sortBy, slugify, uniqueId, includes, splitSentences, takeSentenceChunk } from '@relay/util';
+import { take, sortBy, slugify, uniqueId, includes, splitSentences, takeSentenceChunk, underscoresToSpaces, searchTopicSegment } from '@relay/util';
 import { formatTiny } from '@relay/date';
 import { neighborPaths, isFeelingLuckyCandidate, pickFeelingLuckyPath, buildDirTree, dirExpandPaths, nestTocItems } from '@relay/catalog';
 export default function App() {
@@ -77,6 +77,8 @@ export default function App() {
     + '|' + take(sorted, 1)[0].path
     + '|' + formatTiny('2026-07-18T00:00:00Z')
     + '|' + slugify('Hello World')
+    + '|' + underscoresToSpaces('bibi_death')
+    + '|' + searchTopicSegment('Bibi death!')
     + '|' + uid
     + '|' + (includes(used, 'intro') ? 'y' : 'n')
     + '|' + normalizeRel('/foo/bar.md')
@@ -152,6 +154,8 @@ export default function App() {
             assert!(s.starts_with("x.md|a.md|"), "{s}");
             assert!(s.contains("Jul"), "{s}");
             assert!(s.contains("|hello_world|"), "{s}");
+            assert!(s.contains("|bibi death|"), "{s}");
+            assert!(s.contains("|Bibi_death|"), "{s}");
             assert!(s.contains("|intro_1|"), "{s}");
             assert!(s.contains("|y|"), "{s}");
             assert!(s.contains("|foo/bar.md|"), "{s}");
