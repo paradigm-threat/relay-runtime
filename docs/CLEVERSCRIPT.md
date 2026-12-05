@@ -228,17 +228,33 @@ To prevent hangs and memory exhaustion, the runtime enforces:
 
 ---
 
-## 4.2 Per-Component Error Boundary
+## 4.2 Automatic Error Containment
 
-When a component throws during render, the runtime **does not** crash the whole tree. Instead, it renders a fallback UI for that component:
+Errors are contained at the smallest enclosing slot, so one bad piece never blanks the tree and messages never nest into a React-style cascade. Tips need no `ErrorBoundary` wrapper.
 
-- A `div` with `className="relay-error-boundary"`
-- `data-error-boundary` = component name
-- `data-error-message` = error message
-- Inline error styling (red border, light red background)
-- Text: `[ComponentName] error message`
+| Failure | Contained as | Host sees |
+|---------|--------------|-----------|
+| JSX child expression throws (`{t.now()}` on null) | child dropped; siblings render | `log("warn", "contained JSX child error: …")` |
+| Component throws during render | `relay-error-boundary` div in its slot | `log("error", "contained <Name> error: …")` |
+| `import` fails (missing module, parse error, top-level throw) | each imported binding throws the load error, so every `<Imported />` gets its own boundary; the importer still loads | `log("error", "Module '…' failed to load: …")` |
+| Entry hook parse error, or default export throws | **escapes** `run()` as `RuntimeError` | host renders one panel |
 
-Siblings and parent components continue to render. This improves reliability compared to a single global crash.
+The boundary div:
+
+- `className="relay-error-boundary"`, `data-error-boundary` = component name, `data-error-message` = full message
+- Inline error styling (six-digit hex colours, so native hosts parse them too)
+- First text line `[ComponentName] message`; further lines (source line, caret) as one child `div` each
+
+Messages carry `file:line:column` for module parse errors, appear once (no `Parse error: Parse error:` or `Host error: Host error:` chains), and the `(at …)` call stack is the stack of that error only. Frames from earlier contained errors are discarded. `ModuleMapHost` memoizes load failures, so a broken module is parsed once per host instead of once per render.
+
+**Host contract** (`relay_runtime::containment`):
+
+- `contained_errors(&vnode)` lists boundaries (verify / logging; `relay-runtime-desktop` `VerifyResult.contained`).
+- `readable_error(&RuntimeError)` formats an escaped error with location, caret line, and the deduplicated stack.
+- `hook_error_vnode(title, message)` builds the `relay-hook-error` panel (the web host's `renderHookErrorUI`).
+- `with_error_banner(last_good, panel)` keeps the last-good tree under the panel (web `keepContent: true`). Re-applying it swaps the panel instead of stacking another.
+
+Desktop (`relay-runtime-desktop::TipSession`): on start, failures show the panel, not a blank window. On live reload, an entry parse error is caught **before** running, so hook state and click handlers stay intact under a banner. A runtime failure restores the previous tip with one extra run. The banner survives state re-renders until a reload succeeds.
 
 ---
 

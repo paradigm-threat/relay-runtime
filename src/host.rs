@@ -207,6 +207,8 @@ impl Host for MockHost {
 pub struct ModuleMapHost {
     modules: HashMap<String, String>,
     cache: RefCell<HashMap<String, Value>>,
+    /// Load errors, so a broken module is parsed once per host rather than once per render.
+    failed: RefCell<HashMap<String, String>>,
     parent_host: RefCell<Option<HostHandle>>,
 }
 
@@ -215,17 +217,37 @@ impl ModuleMapHost {
         Rc::new(RefCell::new(Self {
             modules,
             cache: RefCell::new(HashMap::new()),
+            failed: RefCell::new(HashMap::new()),
             parent_host: RefCell::new(None),
         }))
     }
 
     pub fn add_module(&mut self, path: impl Into<String>, source: impl Into<String>) {
-        self.modules.insert(path.into(), source.into());
+        let path = path.into();
+        self.cache.get_mut().remove(&path);
+        self.failed.get_mut().remove(&path);
+        self.modules.insert(path, source.into());
     }
 
     /// Set the parent host for resolving child module imports (e.g. 'react').
     pub fn set_parent_host(&self, host: HostHandle) {
         *self.parent_host.borrow_mut() = Some(host);
+    }
+
+    fn load_uncached(&self, path: &str) -> Result<Value, String> {
+        let source = self
+            .modules
+            .get(path)
+            .ok_or_else(|| format!("Module not found: {}", path))?;
+        let program = crate::parse_with_path(source, Some(path)).map_err(|e| e.to_string())?;
+        let analysis = crate::analyze(&program).map_err(|e| format!("Analysis error: {}", e))?;
+        let mut runtime = crate::Runtime::new(program, analysis);
+        // Imported modules need the same builtins as the entry hook (JSON.parse, Array, …).
+        crate::run_state::inject_standard_builtins(&runtime);
+        if let Some(ref host) = *self.parent_host.borrow() {
+            runtime = runtime.with_host(host.clone());
+        }
+        runtime.get_module_exports_for_path(path).map_err(|e| e.to_string())
     }
 }
 
@@ -251,22 +273,19 @@ impl Host for ModuleMapHost {
         if let Some(cached) = self.cache.borrow().get(path).cloned() {
             return Ok(cached);
         }
-        let source = self
-            .modules
-            .get(path)
-            .cloned()
-            .ok_or_else(|| format!("Module not found: {}", path))?;
-        let program = crate::parse(&source).map_err(|e| format!("Parse error: {}", e))?;
-        let analysis = crate::analyze(&program).map_err(|e| format!("Analysis error: {}", e))?;
-        let mut runtime = crate::Runtime::new(program, analysis);
-        // Imported modules need the same builtins as the entry hook (JSON.parse, Array, …).
-        crate::run_state::inject_standard_builtins(&runtime);
-        if let Some(ref host) = *self.parent_host.borrow() {
-            runtime = runtime.with_host(host.clone());
+        if let Some(failed) = self.failed.borrow().get(path).cloned() {
+            return Err(failed);
         }
-        let exports = runtime.get_module_exports_for_path(path).map_err(|e| format!("{}", e))?;
-        self.cache.borrow_mut().insert(path.to_string(), exports.clone());
-        Ok(exports)
+        let loaded = self.load_uncached(path);
+        match &loaded {
+            Ok(exports) => {
+                self.cache.borrow_mut().insert(path.to_string(), exports.clone());
+            }
+            Err(e) => {
+                self.failed.borrow_mut().insert(path.to_string(), e.clone());
+            }
+        }
+        loaded
     }
 }
 
@@ -326,6 +345,23 @@ export function parseCount(text) {
         };
         assert_eq!(component_module_path.as_deref(), Some("icons.jsx"));
         assert!(!exports.contains_key("default"));
+    }
+
+    #[test]
+    fn module_map_parse_error_names_file_once_and_is_memoized() {
+        let host = ModuleMapHost::new(HashMap::from([(
+            "chrome/Dock.jsx".to_string(),
+            "export default function Dock() {\n  return <nav>{</nav>\n}\n".to_string(),
+        )]));
+        let err = host.borrow().load_module("chrome/Dock.jsx").unwrap_err();
+        assert!(err.starts_with("Parse error: chrome/Dock.jsx:"), "{err}");
+        assert_eq!(err.matches("Parse error").count(), 1, "{err}");
+        assert!(host.borrow().failed.borrow().contains_key("chrome/Dock.jsx"));
+        assert_eq!(host.borrow().load_module("chrome/Dock.jsx").unwrap_err(), err);
+
+        host.borrow_mut()
+            .add_module("chrome/Dock.jsx", "export default function Dock() { return <nav /> }");
+        assert!(host.borrow().load_module("chrome/Dock.jsx").is_ok(), "fixed source reloads");
     }
 }
 

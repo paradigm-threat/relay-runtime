@@ -7,6 +7,7 @@
 
 pub mod analysis;
 pub mod ast;
+pub mod containment;
 pub mod error;
 pub mod hook_runner;
 pub mod host;

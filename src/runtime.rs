@@ -150,11 +150,31 @@ pub struct Runtime {
     pub call_stack: Vec<String>,
 }
 
+/// Exports for a module that failed to load: every imported binding throws `message` when
+/// called, so `<Imported />` renders its own error boundary and the importer keeps rendering.
+fn broken_module_stub(message: String, has_default: bool, named: &[(String, String)]) -> Value {
+    let message: Rc<str> = message.into();
+    let stub = Value::NativeFn(crate::value::NativeFnClosure(Rc::new(move |_| {
+        Err(message.to_string())
+    })));
+    let mut exports: HashMap<String, Value> = named
+        .iter()
+        .map(|(_, imported)| (imported.clone(), stub.clone()))
+        .collect();
+    if has_default {
+        exports.insert("default".to_string(), stub);
+    }
+    Value::Object(exports)
+}
+
 impl Runtime {
     /// Build a fallback VNode for error boundary: a div with data-error-boundary and the error message.
     fn error_fallback_vnode(component_name: &str, message: &str) -> Value {
         let mut props = HashMap::new();
-        props.insert("className".to_string(), Value::String("relay-error-boundary".to_string()));
+        props.insert(
+            "className".to_string(),
+            Value::String(crate::containment::ERROR_BOUNDARY_CLASS.to_string()),
+        );
         props.insert(
             "data-error-boundary".to_string(),
             Value::String(component_name.to_string()),
@@ -167,18 +187,38 @@ impl Runtime {
             "style".to_string(),
             Value::Object(
                 [
+                    // Six-digit hex: not every native host parses the #rgb shorthand.
                     ("padding".to_string(), Value::String("8px".to_string())),
-                    ("backgroundColor".to_string(), Value::String("#fee".to_string())),
-                    ("color".to_string(), Value::String("#c00".to_string())),
+                    ("backgroundColor".to_string(), Value::String("#ffeeee".to_string())),
+                    ("color".to_string(), Value::String("#cc0000".to_string())),
                     ("fontSize".to_string(), Value::String("12px".to_string())),
                     ("borderRadius".to_string(), Value::String("4px".to_string())),
-                    ("border".to_string(), Value::String("1px solid #c00".to_string())),
+                    ("border".to_string(), Value::String("1px solid #cc0000".to_string())),
                 ]
                 .into_iter()
                 .collect(),
             ),
         );
-        let children = vec![Value::String(format!("[{}] {}", component_name, message))];
+        // One child per line: hosts without pre-wrap would otherwise draw the newlines of a
+        // parse error's source/caret lines as glyphs.
+        let mut lines = message.lines().filter(|l| !l.trim().is_empty());
+        let mut children = vec![Value::String(format!(
+            "[{}] {}",
+            component_name,
+            lines.next().unwrap_or("")
+        ))];
+        for line in lines {
+            children.push(Value::Object(
+                [
+                    ("type".to_string(), Value::String("element".to_string())),
+                    ("tag".to_string(), Value::String("div".to_string())),
+                    ("props".to_string(), Value::Object(HashMap::new())),
+                    ("children".to_string(), Value::Array(vec![Value::String(line.to_string())])),
+                ]
+                .into_iter()
+                .collect(),
+            ));
+        }
         Value::Object(
             [
                 ("type".to_string(), Value::String("element".to_string())),
@@ -690,22 +730,24 @@ impl Runtime {
         }
     }
 
+    /// A JSX child that throws is dropped so its siblings render; the host still hears about it.
     fn collect_jsx_children(&mut self, c: &JsxChild, vals: &mut Vec<Value>) {
-        match c {
-            JsxChild::Expr(e) => {
-                if let Ok(v) = self.eval_expr(e) {
-                    vals.push(v);
-                }
-            }
-            JsxChild::Text(s) => vals.push(Value::String(s.clone())),
-            JsxChild::Element(ce) => {
-                if let Ok(v) = self.eval_jsx_element(ce) {
-                    vals.push(v);
-                }
-            }
+        let child = match c {
+            JsxChild::Expr(e) => self.eval_expr(e),
+            JsxChild::Text(s) => Ok(Value::String(s.clone())),
+            JsxChild::Element(ce) => self.eval_jsx_element(ce),
             JsxChild::Fragment { children } => {
                 for fc in children {
                     self.collect_jsx_children(fc, vals);
+                }
+                return;
+            }
+        };
+        match child {
+            Ok(v) => vals.push(v),
+            Err(e) => {
+                if let Some(Ok(host)) = self.host.as_ref().map(|h| h.try_borrow()) {
+                    host.log("warn", &format!("contained JSX child error: {e}"));
                 }
             }
         }
@@ -746,41 +788,7 @@ impl Runtime {
         }
         let mut children: Vec<Value> = Vec::new();
         for c in &el.children {
-            match c {
-                JsxChild::Expr(e) => {
-                    if let Ok(v) = self.eval_expr(e) {
-                        children.push(v);
-                    }
-                }
-                JsxChild::Text(s) => {
-                    children.push(Value::String(s.clone()));
-                }
-                JsxChild::Element(child_el) => {
-                    if let Ok(v) = self.eval_jsx_element(child_el) {
-                        children.push(v);
-                    }
-                }
-                JsxChild::Fragment { children: frag_children } => {
-                    for fc in frag_children {
-                        match fc {
-                            JsxChild::Expr(e) => {
-                                if let Ok(v) = self.eval_expr(e) {
-                                    children.push(v);
-                                }
-                            }
-                            JsxChild::Text(s) => {
-                                children.push(Value::String(s.clone()));
-                            }
-                            JsxChild::Element(ce) => {
-                                if let Ok(v) = self.eval_jsx_element(ce) {
-                                    children.push(v);
-                                }
-                            }
-                            JsxChild::Fragment { .. } => {}
-                        }
-                    }
-                }
-            }
+            self.collect_jsx_children(c, &mut children);
         }
         // Component invocation: if tag resolves to a function, call it with props (React convention).
         // Per-component error boundary: on error, render fallback UI instead of crashing the whole tree.
@@ -788,12 +796,18 @@ impl Runtime {
             let component = self.env.borrow().get(name);
             if let Some(ref c) = component {
                 if matches!(c, Value::Function { .. } | Value::Native(_) | Value::NativeFn(_)) {
-                    let mut props_with_children = props.clone();
+                    let mut props_with_children = props;
                     props_with_children.insert("children".to_string(), Value::Array(children));
                     let props_val = Value::Object(props_with_children);
                     return match self.call_value(c, &[props_val]) {
                         Ok(v) => Ok(v),
-                        Err(e) => Ok(Self::error_fallback_vnode(name, &e.to_string())),
+                        Err(e) => {
+                            let message = e.to_string();
+                            if let Some(Ok(host)) = self.host.as_ref().map(|h| h.try_borrow()) {
+                                host.log("error", &format!("contained <{name}> error: {message}"));
+                            }
+                            Ok(Self::error_fallback_vnode(name, &message))
+                        }
                     };
                 }
             }
@@ -873,8 +887,11 @@ impl Runtime {
                 "Maximum recursion depth exceeded (infinite recursion or very deep component tree)".to_string(),
             ));
         }
+        let frames = self.call_stack.len();
         let result = self.call_value_inner(f, args);
         self.call_depth -= 1;
+        // Errors already captured their stack; a contained error must not leave frames behind.
+        self.call_stack.truncate(frames);
         result
     }
 
@@ -1897,10 +1914,15 @@ impl Runtime {
                 let host = self.host.as_ref().ok_or_else(|| {
                     RuntimeError::Runtime("import requires host with load_module".to_string())
                 })?;
-                let module = host
-                    .borrow()
-                    .load_module(source)
-                    .map_err(|e| RuntimeError::Host(e))?;
+                let loaded = host.borrow().load_module(source);
+                let module = match loaded {
+                    Ok(m) => m,
+                    Err(e) => {
+                        let message = format!("Module '{source}' failed to load: {e}");
+                        host.borrow().log("error", &message);
+                        broken_module_stub(message, default_binding.is_some(), named_bindings)
+                    }
+                };
                 if let Some(name) = default_binding {
                     // Default import: `module.default` when present and non-null; else whole module
                     // (JSON hooks manifests often omit `default`; `"default": null` must not win over the object.)
@@ -2124,16 +2146,13 @@ impl Runtime {
             None
         });
         if let Some(body) = body {
+            let frames = self.call_stack.len();
             self.call_stack.push(default_name.clone());
             let run_result = self.run_default_export_body(&body);
             self.current_component = None;
-            return match run_result {
-                Ok(v) => {
-                    self.call_stack.pop();
-                    Ok(v)
-                }
-                Err(e) => Err(self.enrich_err(e)),
-            };
+            let out = run_result.map_err(|e| self.enrich_err(e));
+            self.call_stack.truncate(frames);
+            return out;
         }
         self.current_component = None;
         Err(self.err("Default export not found"))
