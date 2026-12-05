@@ -1,13 +1,14 @@
 //! Normalize resolved web-style maps into desktop-ready px strings.
 //!
 //! Desktop glue (`relay-runtime-desktop`) expects numeric px values and font tokens.
+//! Length rem/em/px parsing lives in themed-styler (`parse_length_px` / `format_px`).
 
 use std::collections::HashMap;
 
+use themed_styler::{format_px, parse_length_px, REM_BASE};
+
 pub const FONT_SANS: &str = "relay-system-sans";
 pub const FONT_MONO: &str = "relay-system-mono";
-
-const REM_BASE: f32 = 16.0;
 
 const TEXT_BODY_TAGS: &[&str] = &["p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote"];
 
@@ -142,33 +143,6 @@ fn normalize_length(value: &str, parent_font_px: f32) -> String {
     parse_length_px(value, parent_font_px)
         .map(format_px)
         .unwrap_or_else(|| value.to_string())
-}
-
-fn parse_length_px(value: &str, parent_font_px: f32) -> Option<f32> {
-    let trimmed = value.trim();
-    if trimmed == "100%" || trimmed == "auto" {
-        return None;
-    }
-    if trimmed.ends_with("rem") {
-        let rem = trimmed.trim_end_matches("rem").trim().parse::<f32>().ok()?;
-        return Some(rem * REM_BASE);
-    }
-    if trimmed.ends_with("em") {
-        let em = trimmed.trim_end_matches("em").trim().parse::<f32>().ok()?;
-        return Some(em * parent_font_px);
-    }
-    if trimmed.ends_with("px") {
-        return trimmed.trim_end_matches("px").trim().parse().ok();
-    }
-    trimmed.parse().ok()
-}
-
-fn format_px(px: f32) -> String {
-    if (px - px.round()).abs() < 0.01 {
-        format!("{}px", px.round() as i32)
-    } else {
-        format!("{px:.2}px")
-    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
