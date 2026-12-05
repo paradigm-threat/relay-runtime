@@ -53,6 +53,7 @@ fn stub_document_value() -> Value {
         Value::Native(|_| Ok(Value::Array(vec![]))),
     );
     doc.insert("documentElement".to_string(), Value::Null);
+    doc.insert("head".to_string(), Value::Null);
     doc.insert("body".to_string(), Value::Null);
     let mut loc = HashMap::new();
     loc.insert("hash".to_string(), Value::String(String::new()));
@@ -172,6 +173,9 @@ fn wasm_document_value() -> Value {
     if let Some(document) = web_sys::window().and_then(|w| w.document()) {
         if let Some(root) = document.document_element() {
             doc.insert("documentElement".to_string(), wrap_element(root));
+        }
+        if let Some(head) = document.head() {
+            doc.insert("head".to_string(), wrap_element(head.unchecked_into()));
         }
         if let Some(body) = document.body() {
             doc.insert("body".to_string(), wrap_element(body.unchecked_into()));

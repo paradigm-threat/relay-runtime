@@ -155,7 +155,8 @@ pub fn inject_standard_builtins(runtime: &Runtime) {
         "decodeURIComponent",
         Value::Native(decode_uri_component_native),
     );
-    env.set("document", crate::dom_host::document_value());
+    let document = crate::dom_host::document_value();
+    env.set("document", document.clone());
     env.set("setInterval", crate::dom_host::set_interval_value());
     env.set("clearInterval", crate::dom_host::clear_interval_value());
 
@@ -163,6 +164,8 @@ pub fn inject_standard_builtins(runtime: &Runtime) {
         Some(Value::Object(o)) => o,
         _ => std::collections::HashMap::new(),
     };
+    // Mirror document onto globalThis — tips often check has(globalThis,'document').
+    gt.insert("document".to_string(), document);
     gt.insert("JSON".to_string(), json);
     gt.insert("Array".to_string(), array);
     gt.insert("Object".to_string(), object);
