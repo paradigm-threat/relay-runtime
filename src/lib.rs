@@ -8,6 +8,7 @@
 pub mod analysis;
 pub mod ast;
 pub mod containment;
+pub mod cs_jobs;
 pub mod error;
 pub mod hook_runner;
 pub mod host;
@@ -59,11 +60,12 @@ pub use run_state::{
 pub use ssr_cancel::{
     install_ssr_cancel, signal_ssr_cancel, ssr_cancel_installed, ssr_is_cancelled,
 };
+pub use cs_jobs::{clear_jobs_for_tests, drain_pending as drain_cs_jobs, jobs_module};
 pub use perf_flags::{
     array_host_builder, cached_get_prefer_markdown, clear_perf_flag_cache_for_tests,
-    cs_cancel_in_loops, fuse_ssr_serialize, is_ssr_thread, md_cancel_before_parse,
-    md_fragment_cache, md_nested_loud_fail, md_ssr_fast_path, md_ssr_skip_anchor_onclick,
-    md_stub_overrides_noop,
+    cs_cancel_in_loops, cs_jobs_yield, cs_workers, fuse_ssr_serialize, is_ssr_thread,
+    md_cancel_before_parse, md_fragment_cache, md_nested_loud_fail, md_ssr_fast_path,
+    md_ssr_skip_anchor_onclick, md_stub_overrides_noop,
 };
 pub use session_theme::{
     clear_session_theme, effective_theme_yaml, get_session_theme_yaml, looks_like_theme_yaml,

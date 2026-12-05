@@ -26,6 +26,7 @@ Top-level **`import { … } from '@relay/…'`**. The global **`Relay`** is **`n
 | `@relay/ui` | `cachedGet`, `Link`, `RadioTabs`, `safeProps` / `omitUndefined` |
 | `@relay/tts` | `synthesize({ text, voiceId?, baseUrl?, endpoints? })` → data URL; `AudioPlayer` → `relay-audio-player` |
 | `@relay/gallery` | `PopImage` → `relay-pop-image` CE; `ImageGalleryRoot` → `relay-image-gallery` CE; `gallery` store (register/open/close/next/prev); path helpers (`safeImgDomId`, `galleryDisplaySrc`, …). No npm React — web hosts are Custom Elements with soft 404 retry/backoff. |
+| `@relay/jobs` | Cooperative async jobs: `enqueue`, `schedule`, `cancel`, `list`, `status`, `drain`, `capabilities`. **Not** true threads — yields past the current tick (wasm `setTimeout` / native drain). No SharedArrayBuffer. Roadmap: [`relay-os/docs/PERFORMANCE.md`](../../relay-os/docs/PERFORMANCE.md). |
 
 **`fetch` binary bodies:** pass `{ responseType: 'base64' }` in options; response may include **`base64`** + **`contentType`** (web XHR). Used by `@relay/tts.synthesize` for Piper `POST /tts`.
 
@@ -174,7 +175,8 @@ Template literals are supported (§1.1). For attribute values and short text, JS
 |-----------|--------|
 | Dynamic `import()` in hot path | Avoid — complicates hook analysis |
 | `arguments` object | Not supported |
-| Real async / Promises | `async`/`await` are sync passthrough |
+| Real async / Promises | `async`/`await` are sync passthrough — use `@relay/jobs` (or host `fetch`) for non-blocking work |
+| Shared-memory workers | Not supported — message-pass only; see PERFORMANCE.md concurrency roadmap |
 
 ### 2.6 Arrays
 

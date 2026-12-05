@@ -12,6 +12,7 @@ pub const RELAY_CATALOG: &str = "@relay/catalog";
 pub const RELAY_UI: &str = "@relay/ui";
 pub const RELAY_TTS: &str = "@relay/tts";
 pub const RELAY_GALLERY: &str = "@relay/gallery";
+pub const RELAY_JOBS: &str = "@relay/jobs";
 
 /// Resolve pure `@relay/*` modules. Returns `None` for unknown specs.
 pub fn try_load_relay_module(path: &str) -> Option<Value> {
@@ -23,6 +24,7 @@ pub fn try_load_relay_module(path: &str) -> Option<Value> {
         RELAY_UI | "@relay/ui.js" => Some(ui_module()),
         RELAY_TTS | "@relay/tts.js" => Some(tts_module()),
         RELAY_GALLERY | "@relay/gallery.js" => Some(gallery_module()),
+        RELAY_JOBS | "@relay/jobs.js" => Some(crate::cs_jobs::jobs_module()),
         _ => None,
     }
 }

@@ -83,6 +83,18 @@ Implemented in [`src/perf_flags.rs`](../src/perf_flags.rs).
 | `RELAY_PERF_MD_FRAGMENT_CACHE` / `md_fragment_cache` | **false** | Declare | Cache fragment by tip blob OID |
 | `RELAY_PERF_ARRAY_HOST_BUILDER` / `array_host_builder` | **false** | Declare | Future `@relay` amortized array build |
 | `RELAY_PERF_FUSE_SSR_SERIALIZE` / `fuse_ssr_serialize` | **false** | Declare | Fuse Value→VNode→HTML walks on SSR |
+| `RELAY_PERF_CS_JOBS_YIELD` / `cs_jobs_yield` | **true** | Getter | Prefer `@relay/jobs` cooperative yield over long blocking CS on the UI tick |
+| `RELAY_PERF_CS_WORKERS` / `cs_workers` | **false** | Declare | Future isolated CleverScript workers (native threads / WASM instances) |
+
+### CleverScript jobs (`@relay/jobs`)
+
+Cooperative (not parallel) job queue — see [`src/cs_jobs.rs`](../src/cs_jobs.rs) and clevos [`PERFORMANCE.md`](../../relay-os/docs/PERFORMANCE.md).
+
+| Export | Role |
+|--------|------|
+| `enqueue(fn, opts?)` | Queue callback; wasm → `setTimeout`; native → FIFO until `drain` |
+| `schedule(fn, delayMs)` | Delayed enqueue |
+| `cancel` / `list` / `status` / `drain` / `capabilities` | Control + introspection (`sharedMemory: false`) |
 
 ---
 

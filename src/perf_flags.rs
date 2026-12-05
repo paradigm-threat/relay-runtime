@@ -104,6 +104,18 @@ pub fn fuse_ssr_serialize() -> bool {
     cached_flag("RELAY_PERF_FUSE_SSR_SERIALIZE", false)
 }
 
+/// `RELAY_PERF_CS_JOBS_YIELD` — default true.
+/// Prefer `@relay/jobs` cooperative yield (setTimeout / drain) over blocking long CS work on the UI tick.
+pub fn cs_jobs_yield() -> bool {
+    cached_flag("RELAY_PERF_CS_JOBS_YIELD", true)
+}
+
+/// `RELAY_PERF_CS_WORKERS` — default false (reserved).
+/// Future: spawn isolated CleverScript workers (native threads / WASM worker instances).
+pub fn cs_workers() -> bool {
+    cached_flag("RELAY_PERF_CS_WORKERS", false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +136,8 @@ mod tests {
         assert!(md_cancel_before_parse());
         assert!(md_ssr_skip_anchor_onclick());
         assert!(cached_get_prefer_markdown());
+        assert!(cs_jobs_yield());
+        assert!(!cs_workers());
     }
 
     #[test]
