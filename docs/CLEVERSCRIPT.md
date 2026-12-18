@@ -258,6 +258,17 @@ Messages carry `file:line:column` for module parse errors, appear once (no `Pars
 
 Desktop (`relay-runtime-desktop::TipSession`): on start, failures show the panel, not a blank window. On live reload, an entry parse error is caught **before** running, so hook state and click handlers stay intact under a banner. A runtime failure restores the previous tip with one extra run. The banner survives state re-renders until a reload succeeds.
 
+### Same contract outside CleverScript
+
+Every host surface uses the two shapes above. A failing **slot** gets a boundary in its own place (light `#ffeeee` box, `#cc0000` text and border, `[Name] first line`, one row per further line, `data-error-boundary` / `data-error-message`). A failing **surface** gets the dark `relay-hook-error` panel: a title, the detail lines (what failed, where — file:line, URL, phase), page and time. No failure may leave a blank area or only a console line.
+
+| Where | Slot boundary | Surface panel |
+|-------|---------------|---------------|
+| Web runtime (`js/relay-runtime-web.js`) | Host-built elements (`containBuild`: invalid tag/attribute, video/audio/gallery/park natives); a throwing event handler pins a boundary under its element, outside the managed tree so patches stay aligned (`buildErrorBoundaryElement`) | `renderHookErrorUI`; a boot that neither finishes nor throws gets "Still starting…" after `BOOT_STALL_MS` with the stuck phase and in-flight URLs (`bootFetch` bounds and retries every boot request) |
+| Gateway page shell (`relay-gateway` `embed_html.rs`) | — | Inline guard (no external script): if `#root` never reaches `live` and shows no panel — e.g. `embed.js` or the WASM failed to load — it writes the reason, failed resources and uncaught errors as text |
+| ClevOS web (`clevos-contain.js`) | Every custom element's lifecycle callbacks; `ClevosContain.guard(el, name, fn)` for async work | — (the gateway guard and runtime panel cover the page) |
+| Native egui (`ct-design::contain`) | `contain(ui, id, name, …)` catches panics per `ct-*` widget and markdown block; widget load failures use `boundary` with URL + reason + Retry | `ct-host` catches a panic in the app frame and shows the panel with message, `file:line`, app and version |
+
 ---
 
 ## 5. Documentation and Testing
