@@ -2029,7 +2029,12 @@ export function vnodeToDom(v, invokeHandler = invoke_handler, onAfterInvoke = nu
       return containBuild(tag, () => buildRelayImageGallery(props || {}));
     }
     const parkEl = tryBuildParkNative(tag, props || {}, invokeHandler, onAfterInvoke);
-    if (parkEl) return parkEl;
+    if (parkEl) {
+      if (parkEl.nodeType === 1 && !parkEl.hasAttribute('data-error-boundary')) {
+        appendVnodeDomChildren(parkEl, props, children, invokeHandler, onAfterInvoke);
+      }
+      return parkEl;
+    }
     if (tag === 'fragment') {
       const frag = document.createDocumentFragment();
       for (const c of children || []) {
@@ -2066,7 +2071,12 @@ export function vnodeToDom(v, invokeHandler = invoke_handler, onAfterInvoke = nu
       return containBuild(rawTag, () => buildRelayImageGallery(v.props || {}));
     }
     const parkEl2 = tryBuildParkNative(rawTag, v.props || {}, invokeHandler, onAfterInvoke);
-    if (parkEl2) return parkEl2;
+    if (parkEl2) {
+      if (parkEl2.nodeType === 1 && !parkEl2.hasAttribute('data-error-boundary')) {
+        appendVnodeDomChildren(parkEl2, v.props, v.children, invokeHandler, onAfterInvoke);
+      }
+      return parkEl2;
+    }
     return containBuild(rawTag, () => {
       const el = createVnodeDomElement(rawTag);
       applyVnodeDomProps(el, rawTag, v.props, invokeHandler, onAfterInvoke);
