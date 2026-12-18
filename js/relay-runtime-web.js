@@ -656,7 +656,7 @@ async function fetchThemeYamlForHost(baseDir, branch) {
   if (branch) headers['X-Relay-Branch'] = branch;
   for (const p of paths) {
     try {
-      const resp = await fetch(resolveHookUrl(baseDir, p) + '?t=' + Date.now(), { headers });
+      const resp = await bootFetch(resolveHookUrl(baseDir, p) + '?t=' + Date.now(), { headers }, { retries: 1 });
       if (resp.ok) {
         const text = await resp.text();
         if (text && text.trim()) return text;
@@ -765,6 +765,69 @@ function moduleMapHas(moduleMap, rel) {
 
 /** Hard cap so a mis-served HTML tree cannot unbounded-BFS. */
 export const IMPORT_CLOSURE_MAX_MODULES = 256;
+
+/** Per-attempt deadline (headers + body) for boot fetches. */
+export const BOOT_FETCH_TIMEOUT_MS = 10000;
+export const BOOT_FETCH_RETRIES = 2;
+
+/**
+ * `fetch` for the boot path: each attempt is bounded (a stalled proxy stream must not
+ * leave the shell blank at "Resolving hook imports…"), and network errors, timeouts and
+ * 5xx responses are retried with backoff. The body is buffered inside the deadline, so the
+ * returned Response's `.text()` / `.json()` cannot stall.
+ * @param {string} url
+ * @param {RequestInit} [init]
+ * @param {{ timeoutMs?: number, retries?: number, backoffMs?: number, fetch?: typeof fetch }} [opts]
+ * @returns {Promise<Response>}
+ */
+export async function bootFetch(url, init = {}, opts = {}) {
+  const timeoutMs = opts.timeoutMs ?? BOOT_FETCH_TIMEOUT_MS;
+  const retries = opts.retries ?? BOOT_FETCH_RETRIES;
+  const backoffMs = opts.backoffMs ?? 300;
+  const fetchImpl = opts.fetch ?? globalThis.fetch;
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt > 0) {
+      await new Promise((r) => setTimeout(r, backoffMs * 2 ** (attempt - 1)));
+    }
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer = null;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        if (ctrl) ctrl.abort();
+        reject(new Error(`timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+    });
+    try {
+      const attemptRun = (async () => {
+        const resp = await fetchImpl(url, ctrl ? { ...init, signal: ctrl.signal } : init);
+        const nullBody = resp.status === 204 || resp.status === 205 || resp.status === 304;
+        const body = nullBody ? null : await resp.text();
+        return new Response(body, {
+          status: resp.status,
+          statusText: resp.statusText,
+          headers: resp.headers,
+        });
+      })();
+      attemptRun.catch(() => {});
+      const resp = await Promise.race([attemptRun, deadline]);
+      if (resp.status >= 500 && attempt < retries) {
+        console.warn('[relay-runtime] boot fetch', resp.status, '— retrying:', url);
+        lastErr = new Error(`HTTP ${resp.status}`);
+        continue;
+      }
+      return resp;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        console.warn('[relay-runtime] boot fetch failed — retrying:', url, String(err && err.message ? err.message : err));
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastErr || new Error(`boot fetch failed: ${url}`);
+}
 
 /**
  * BFS of static local imports so CSR matches gateway SSR `preload_import_closure`.
@@ -2294,7 +2357,7 @@ export async function renderHook(container, options = {}) {
       // Cross-origin OPTIONS preflights; static mirrors often lack
       // Access-Control-Allow-Methods: OPTIONS. Skip when origins differ.
       if (!explicitHookPath && hookHostSameOrigin) {
-        const optsResp = await fetch(baseDir, { method: 'OPTIONS', headers: branchHeaders });
+        const optsResp = await bootFetch(baseDir, { method: 'OPTIONS', headers: branchHeaders }, { timeoutMs: 4000, retries: 0 });
         if (optsResp.ok) {
           let p = optsResp.headers.get('x-hook-path') || optsResp.headers.get('x-relay-hook-path');
           if (!p && optsResp.headers.get('content-type')?.includes('application/json')) {
@@ -2312,7 +2375,7 @@ export async function renderHook(container, options = {}) {
     // Same-origin: safe to probe OPTIONS above. Cross-origin: still GET theme + hooks manifest
     // when the static host sends Access-Control-Allow-Origin (e.g. `serve --cors`).
     const hooksUrl = resolveHookUrl(baseDir, 'hooks.json') + cacheBust;
-    const hooksResp = await fetch(hooksUrl, { headers: branchHeaders }).catch(() => null);
+    const hooksResp = await bootFetch(hooksUrl, { headers: branchHeaders }).catch(() => null);
     if (hooksResp && hooksResp.ok) {
       try {
         hooksManifest = await hooksResp.json();
@@ -2343,7 +2406,7 @@ export async function renderHook(container, options = {}) {
       hookEntries.map(async (h) => {
         const u = resolveHookUrl(baseDir, h.path) + cacheBust;
         try {
-          const resp = await fetch(u, { headers: branchHeaders });
+          const resp = await bootFetch(u, { headers: branchHeaders });
           if (resp.ok) {
             putModule(h.path, await resp.text());
           } else {
@@ -2366,7 +2429,7 @@ export async function renderHook(container, options = {}) {
 
     if (!moduleMap[effectivePath]) {
       const srcUrl = resolveHookUrl(baseDir, entryPath) + cacheBust;
-      const srcResp = await fetch(srcUrl, { headers: branchHeaders });
+      const srcResp = await bootFetch(srcUrl, { headers: branchHeaders });
       if (!srcResp.ok) throw await hookFetchError(srcResp, srcUrl);
       source = await srcResp.text();
       putModule(entryPath, source);
@@ -2382,7 +2445,7 @@ export async function renderHook(container, options = {}) {
     await preloadImportClosure(
       moduleMap,
       async (rel) => {
-        const resp = await fetch(resolveHookUrl(baseDir, rel) + cacheBust, { headers: branchHeaders });
+        const resp = await bootFetch(resolveHookUrl(baseDir, rel) + cacheBust, { headers: branchHeaders });
         if (!resp.ok) {
           console.warn('[relay-runtime] import closure fetch failed:', rel, resp.status);
           return null;
@@ -2429,12 +2492,12 @@ export async function renderHook(container, options = {}) {
     }
   } else {
     const url = resolveUrl(baseUrl, effectivePath);
-    const r = await fetch(url);
+    const r = await bootFetch(url);
     if (!r.ok) throw await hookFetchError(r, url);
     source = await r.text();
     putModuleInMap(moduleMap, effectivePath, source);
     await preloadImportClosure(moduleMap, async (rel) => {
-      const resp = await fetch(resolveUrl(baseUrl, rel));
+      const resp = await bootFetch(resolveUrl(baseUrl, rel));
       if (!resp.ok) {
         console.warn('[relay-runtime] import closure fetch failed:', rel, resp.status);
         return null;
@@ -2705,8 +2768,8 @@ export async function bootstrap(options = {}) {
     const cacheBust = '?t=' + Date.now();
 
     const [hooksResp, appResp] = await Promise.all([
-      fetch(hooksUrl + cacheBust),
-      fetch(appUrl + cacheBust),
+      bootFetch(hooksUrl + cacheBust),
+      bootFetch(appUrl + cacheBust),
     ]);
 
     if (!hooksResp.ok) {
@@ -2725,7 +2788,7 @@ export async function bootstrap(options = {}) {
       bootHooks.map(async (h) => {
         const url = resolveUrl(baseUrl, h.path) + cacheBust;
         try {
-          const resp = await fetch(url);
+          const resp = await bootFetch(url);
           if (resp.ok) {
             putModuleInMap(moduleMap, h.path, await resp.text());
           } else {
@@ -2742,7 +2805,7 @@ export async function bootstrap(options = {}) {
     await preloadImportClosure(moduleMap, async (rel) => {
       const url = resolveUrl(baseUrl, rel) + cacheBust;
       try {
-        const resp = await fetch(url);
+        const resp = await bootFetch(url);
         if (!resp.ok) {
           console.warn('[relay-runtime] import closure fetch failed:', rel, resp.status, url);
           return null;
