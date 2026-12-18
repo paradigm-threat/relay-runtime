@@ -50,8 +50,22 @@ export function setRelayFetchBranch(branch?: string): void;
 export function renderHookErrorUI(
   container: HTMLElement,
   err: unknown,
-  opts?: { keepContent?: boolean; title?: string },
-): void;
+  opts?: { keepContent?: boolean; title?: string; hint?: string },
+): HTMLDivElement | null;
+
+/** DOM twin of the runtime's `relay-error-boundary` fallback for host-built slots. */
+export function buildErrorBoundaryElement(component: string, err: unknown): HTMLDivElement;
+
+/** Boot-path fetch: per-attempt deadline (headers + body), retries on network/timeout/5xx. */
+export function bootFetch(
+  url: string,
+  init?: RequestInit,
+  opts?: { timeoutMs?: number; retries?: number; backoffMs?: number; fetch?: typeof fetch },
+): Promise<Response>;
+export const BOOT_FETCH_TIMEOUT_MS: number;
+export const BOOT_FETCH_RETRIES: number;
+/** A boot that neither finishes nor throws gets a "Still starting…" panel after this long. */
+export const BOOT_STALL_MS: number;
 
 /**
  * Run a hook (local or remote) and render into container. Used by relay-hook-renderer.

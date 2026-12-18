@@ -475,9 +475,10 @@ function applyVnodeDomProps(el, tag, props, invokeHandler, onAfterInvoke) {
         }
         try {
           invokeHandler(handlerId);
+          clearHandlerFault(el);
         } catch (err) {
           console.error('[relay-runtime] Handler invocation failed:', err);
-          throw err;
+          showHandlerFault(el, eventType, err);
         }
         if (onAfterInvoke && consume_render_requested()) onAfterInvoke();
       });
@@ -780,7 +781,18 @@ export const BOOT_FETCH_RETRIES = 2;
  * @param {{ timeoutMs?: number, retries?: number, backoffMs?: number, fetch?: typeof fetch }} [opts]
  * @returns {Promise<Response>}
  */
+const _bootPending = new Set();
+
 export async function bootFetch(url, init = {}, opts = {}) {
+  _bootPending.add(url);
+  try {
+    return await bootFetchAttempts(url, init, opts);
+  } finally {
+    _bootPending.delete(url);
+  }
+}
+
+async function bootFetchAttempts(url, init, opts) {
   const timeoutMs = opts.timeoutMs ?? BOOT_FETCH_TIMEOUT_MS;
   const retries = opts.retries ?? BOOT_FETCH_RETRIES;
   const backoffMs = opts.backoffMs ?? 300;
@@ -971,8 +983,10 @@ function attachMediaHandler(el, eventName, props, key, invokeHandler, onAfterInv
         }
       }
       invokeHandler(handlerId);
+      clearHandlerFault(el);
     } catch (err) {
       console.error('[relay-runtime] video handler failed:', err);
+      showHandlerFault(el, eventName, err);
     }
     if (onAfterInvoke && consume_render_requested()) onAfterInvoke();
   });
@@ -1415,9 +1429,10 @@ function attachHandlersFromProps(el, tag, props, invokeHandler, onAfterInvoke) {
         }
         try {
           invokeHandler(handlerId);
+          clearHandlerFault(el);
         } catch (err) {
           console.error('[relay-runtime] Handler invocation failed:', err);
-          throw err;
+          showHandlerFault(el, eventType, err);
         }
         if (onAfterInvoke && consume_render_requested()) onAfterInvoke();
       });
@@ -1880,7 +1895,99 @@ function tryBuildParkNative(tag, props, invokeHandler, onAfterInvoke) {
     return builder(props || {}, invokeHandler, onAfterInvoke);
   } catch (err) {
     console.error('[relay-runtime] park native build failed:', tag, err);
-    return null;
+    return buildErrorBoundaryElement(tag, err);
+  }
+}
+
+/** Readable one-or-more-line message for a thrown value (Error, wasm string, anything). */
+function containedMessage(err) {
+  if (err == null) return 'Unknown error';
+  let raw = typeof err === 'string' ? err : err.message != null ? String(err.message) : String(err);
+  const wasmPrefix = '[relay-runtime] invoke_handler error: ';
+  if (raw.startsWith(wasmPrefix)) raw = raw.slice(wasmPrefix.length);
+  let msg = formatRuntimeErrorMessage(raw);
+  if (err && typeof err.stack === 'string') {
+    const frame = err.stack
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => /:\d+:\d+\)?$/.test(l) && !l.includes(msg));
+    if (frame) msg += `\n${frame.startsWith('at ') ? frame : `at ${frame}`}`;
+  }
+  return msg;
+}
+
+/**
+ * DOM twin of the runtime's per-component fallback (`Runtime::error_fallback_vnode`,
+ * `containment::ERROR_BOUNDARY_CLASS`): same class, data attributes, colours and
+ * `[Name] first line` + one row per further line. Hosts use it for slots the runtime
+ * never sees — built-in widgets, event handlers — so every contained failure looks alike.
+ * @param {string} component
+ * @param {unknown} err
+ * @returns {HTMLDivElement}
+ */
+export function buildErrorBoundaryElement(component, err) {
+  const message = containedMessage(err);
+  const el = document.createElement('div');
+  el.className = 'relay-error-boundary';
+  el.setAttribute('role', 'alert');
+  el.setAttribute('data-error-boundary', component);
+  el.setAttribute('data-error-message', message);
+  el.style.cssText =
+    'padding:8px;background-color:#ffeeee;color:#cc0000;font:12px/1.4 system-ui,sans-serif;border-radius:4px;' +
+    'border:1px solid #cc0000;overflow-wrap:anywhere;text-align:left;';
+  const lines = message.split('\n').filter((l) => l.trim());
+  el.appendChild(document.createTextNode(`[${component}] ${lines.shift() || ''}`));
+  for (const line of lines) {
+    const row = document.createElement('div');
+    row.style.cssText = 'font-family:ui-monospace,monospace;white-space:pre;';
+    row.textContent = line;
+    el.appendChild(row);
+  }
+  return el;
+}
+
+/** Build a host widget, rendering a boundary in its slot if the builder throws. */
+function containBuild(tag, build) {
+  try {
+    return build();
+  } catch (err) {
+    console.error(`[relay-runtime] contained <${tag}> error:`, err);
+    return buildErrorBoundaryElement(tag, err);
+  }
+}
+
+const _handlerFaults = new WeakMap();
+
+/**
+ * A CleverScript handler threw: pin a boundary under the element that owns it (one per
+ * element, replaced on repeat, removed after the next successful call or on dismiss).
+ * It lives on `<body>`, outside the runtime-managed tree, so index-based patches still
+ * line up with the vnode children.
+ */
+function showHandlerFault(el, eventType, err) {
+  if (!el || typeof el.getBoundingClientRect !== 'function' || !document.body) return;
+  clearHandlerFault(el);
+  const name = `on${eventType.charAt(0).toUpperCase()}${eventType.slice(1)}`;
+  const tagName = el.tagName ? el.tagName.toLowerCase() : 'element';
+  const box = buildErrorBoundaryElement(`<${tagName}> ${name}`, err);
+  const r = el.getBoundingClientRect();
+  box.style.position = 'absolute';
+  box.style.zIndex = '2147483000';
+  box.style.left = `${Math.max(4, r.left + window.scrollX)}px`;
+  box.style.top = `${r.bottom + window.scrollY + 4}px`;
+  box.style.maxWidth = `${Math.max(240, Math.min(560, window.innerWidth - 16))}px`;
+  box.style.boxShadow = '0 2px 8px #00000040';
+  box.title = 'Click to dismiss';
+  box.addEventListener('click', () => clearHandlerFault(el));
+  document.body.appendChild(box);
+  _handlerFaults.set(el, box);
+}
+
+function clearHandlerFault(el) {
+  const prev = _handlerFaults.get(el);
+  if (prev) {
+    prev.remove();
+    _handlerFaults.delete(el);
   }
 }
 
@@ -1904,22 +2011,22 @@ export function vnodeToDom(v, invokeHandler = invoke_handler, onAfterInvoke = nu
       return container;
     }
     if (tag === 'relay-video-player') {
-      return buildRelayVideoPlayer(props || {}, invokeHandler, onAfterInvoke);
+      return containBuild(tag, () => buildRelayVideoPlayer(props || {}, invokeHandler, onAfterInvoke));
     }
     if (tag === 'relay-audio-player') {
-      return buildRelayAudioPlayer(props || {}, invokeHandler, onAfterInvoke);
+      return containBuild(tag, () => buildRelayAudioPlayer(props || {}, invokeHandler, onAfterInvoke));
     }
     if (tag === 'relay-pop-image') {
       try {
         installRelayGalleryHost();
       } catch (_) {}
-      return buildRelayPopImage(props || {});
+      return containBuild(tag, () => buildRelayPopImage(props || {}));
     }
     if (tag === 'relay-image-gallery') {
       try {
         installRelayGalleryHost();
       } catch (_) {}
-      return buildRelayImageGallery(props || {});
+      return containBuild(tag, () => buildRelayImageGallery(props || {}));
     }
     const parkEl = tryBuildParkNative(tag, props || {}, invokeHandler, onAfterInvoke);
     if (parkEl) return parkEl;
@@ -1931,37 +2038,41 @@ export function vnodeToDom(v, invokeHandler = invoke_handler, onAfterInvoke = nu
       }
       return frag;
     }
-    const el = createVnodeDomElement(tag);
-    applyVnodeDomProps(el, tag, props, invokeHandler, onAfterInvoke);
-    appendVnodeDomChildren(el, props, children, invokeHandler, onAfterInvoke);
-    return el;
+    return containBuild(tag, () => {
+      const el = createVnodeDomElement(tag);
+      applyVnodeDomProps(el, tag, props, invokeHandler, onAfterInvoke);
+      appendVnodeDomChildren(el, props, children, invokeHandler, onAfterInvoke);
+      return el;
+    });
   }
   if (v.type === 'element') {
     const rawTag = v.tag === 'fragment' ? 'div' : v.tag;
     if (rawTag === 'relay-video-player') {
-      return buildRelayVideoPlayer(v.props || {}, invokeHandler, onAfterInvoke);
+      return containBuild(rawTag, () => buildRelayVideoPlayer(v.props || {}, invokeHandler, onAfterInvoke));
     }
     if (rawTag === 'relay-audio-player') {
-      return buildRelayAudioPlayer(v.props || {}, invokeHandler, onAfterInvoke);
+      return containBuild(rawTag, () => buildRelayAudioPlayer(v.props || {}, invokeHandler, onAfterInvoke));
     }
     if (rawTag === 'relay-pop-image') {
       try {
         installRelayGalleryHost();
       } catch (_) {}
-      return buildRelayPopImage(v.props || {});
+      return containBuild(rawTag, () => buildRelayPopImage(v.props || {}));
     }
     if (rawTag === 'relay-image-gallery') {
       try {
         installRelayGalleryHost();
       } catch (_) {}
-      return buildRelayImageGallery(v.props || {});
+      return containBuild(rawTag, () => buildRelayImageGallery(v.props || {}));
     }
     const parkEl2 = tryBuildParkNative(rawTag, v.props || {}, invokeHandler, onAfterInvoke);
     if (parkEl2) return parkEl2;
-    const el = createVnodeDomElement(rawTag);
-    applyVnodeDomProps(el, rawTag, v.props, invokeHandler, onAfterInvoke);
-    appendVnodeDomChildren(el, v.props, v.children, invokeHandler, onAfterInvoke);
-    return el;
+    return containBuild(rawTag, () => {
+      const el = createVnodeDomElement(rawTag);
+      applyVnodeDomProps(el, rawTag, v.props, invokeHandler, onAfterInvoke);
+      appendVnodeDomChildren(el, v.props, v.children, invokeHandler, onAfterInvoke);
+      return el;
+    });
   }
   if (Array.isArray(v)) {
     const frag = document.createDocumentFragment();
@@ -2067,6 +2178,9 @@ let _currentBootStatus = { phase: 'idle', message: '', detail: '', progress: '' 
  */
 export function setBootStatus(container, { phase = 'idle', message = '', detail = '', progress = '' } = {}) {
   _currentBootStatus = { phase, message, detail, progress };
+  if (phase === 'live' && container && typeof container.querySelectorAll === 'function') {
+    for (const p of container.querySelectorAll(':scope > [data-relay-boot-stall]')) p.remove();
+  }
   if (container && container.dataset) {
     container.dataset.relayBootPhase = phase;
     container.dataset.relayBootMessage = message;
@@ -2128,8 +2242,12 @@ function injectHostManifestFields(hooksManifest, container) {
   hooksManifest.relayBootProgress = boot.progress;
 }
 
-export function renderHookErrorUI(container, err, { keepContent = false, title = 'Hook error' } = {}) {
-  if (!container) return;
+export function renderHookErrorUI(
+  container,
+  err,
+  { keepContent = false, title = 'Hook error', hint: hintText = '' } = {},
+) {
+  if (!container) return null;
   const panel = document.createElement('div');
   panel.className = 'relay-hook-error';
   panel.style.cssText =
@@ -2162,9 +2280,11 @@ export function renderHookErrorUI(container, err, { keepContent = false, title =
 
   const hint = document.createElement('div');
   hint.style.cssText = 'margin-top: 6px; color: #fca5a5; opacity: 0.8; font-size: 12px;';
-  hint.textContent = keepContent
-    ? 'Static server-rendered content is shown below; interactive features are unavailable.'
-    : 'Details are also logged to the browser console.';
+  hint.textContent =
+    hintText ||
+    (keepContent
+      ? 'Static server-rendered content is shown below; interactive features are unavailable.'
+      : 'Details are also logged to the browser console.');
   panel.appendChild(hint);
 
   if (keepContent) {
@@ -2177,6 +2297,42 @@ export function renderHookErrorUI(container, err, { keepContent = false, title =
     container.className = (container.className || '') + ' error';
     container.appendChild(panel);
   }
+  return panel;
+}
+
+/** A boot that neither finishes nor throws gets a stall panel after this long. */
+export const BOOT_STALL_MS = 20000;
+
+/**
+ * Explain a hung boot instead of leaving a blank mount: after BOOT_STALL_MS without
+ * reaching `live` / `error`, prepend a panel naming the phase, its last message and the
+ * requests still in flight. The panel is removed when boot reaches `live`.
+ */
+function armBootStallWatchdog(container) {
+  if (!container || typeof setTimeout !== 'function') return;
+  setTimeout(() => {
+    const st = getBootStatus(container);
+    if (st.phase === 'live' || st.phase === 'error') return;
+    const lines = [
+      `Boot has not finished after ${BOOT_STALL_MS / 1000}s.`,
+      `Stuck at phase "${st.phase}": ${st.message || '(no message)'}${st.progress ? ` (${st.progress})` : ''}`,
+    ];
+    if (st.detail) lines.push(st.detail);
+    const pending = [..._bootPending];
+    if (pending.length) {
+      lines.push(`Still waiting on ${pending.length} request(s):`);
+      for (const u of pending.slice(0, 8)) lines.push(`  ${u}`);
+    } else {
+      lines.push('No request is in flight; the runtime itself has not reported progress.');
+    }
+    console.error('[relay-runtime] boot stalled:', lines.join('\n'));
+    const panel = renderHookErrorUI(container, new Error(lines.join('\n')), {
+      keepContent: true,
+      title: 'Still starting…',
+      hint: 'This notice disappears if the page finishes loading. Reload to try again.',
+    });
+    if (panel) panel.dataset.relayBootStall = '1';
+  }, BOOT_STALL_MS);
 }
 
 /**
@@ -2324,6 +2480,7 @@ export async function renderHook(container, options = {}) {
     setTimeout(fn, Math.min(timeoutMs || 120, 500));
   }
 
+  armBootStallWatchdog(container);
   try {
     setBootStatus(container, { phase: 'wasm', message: 'Preparing runtime…' });
     try {
