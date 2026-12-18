@@ -8,7 +8,9 @@
 pub mod analysis;
 pub mod ast;
 pub mod containment;
+pub mod cs_components;
 pub mod cs_jobs;
+pub mod cs_schedule;
 pub mod error;
 pub mod hook_runner;
 pub mod host;
@@ -61,6 +63,7 @@ pub use ssr_cancel::{
     install_ssr_cancel, signal_ssr_cancel, ssr_cancel_installed, ssr_is_cancelled,
 };
 pub use cs_jobs::{clear_jobs_for_tests, drain_pending as drain_cs_jobs, jobs_module};
+pub use cs_schedule::schedule_module;
 pub use perf_flags::{
     array_host_builder, cached_get_prefer_markdown, clear_perf_flag_cache_for_tests,
     cs_cancel_in_loops, cs_jobs_yield, cs_workers, fuse_ssr_serialize, is_ssr_thread,

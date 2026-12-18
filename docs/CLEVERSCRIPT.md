@@ -27,6 +27,8 @@ Top-level **`import { … } from '@relay/…'`**. The global **`Relay`** is **`n
 | `@relay/tts` | `synthesize({ text, voiceId?, baseUrl?, endpoints? })` → data URL; `AudioPlayer` → `relay-audio-player` |
 | `@relay/gallery` | `PopImage` → `relay-pop-image` CE; `ImageGalleryRoot` → `relay-image-gallery` CE; `gallery` store (register/open/close/next/prev); path helpers (`safeImgDomId`, `galleryDisplaySrc`, …). No npm React — web hosts are Custom Elements with soft 404 retry/backoff. |
 | `@relay/jobs` | Cooperative async jobs: `enqueue`, `schedule`, `cancel`, `list`, `status`, `drain`, `capabilities`. **Not** true threads — yields past the current tick (wasm `setTimeout` / native drain). No SharedArrayBuffer. Roadmap: [`relay-os/docs/PERFORMANCE.md`](../../relay-os/docs/PERFORMANCE.md). |
+| `@relay/schedule` | Wall-clock day desk: `computerName` / `hostname`, `validAt`, `parseDayMarkdown`, `filterForHost`, `hostsMatch`, `assignmentFor`, `shouldRegisterOs`, `replace` (Linux host-bridge `/schedule`), `capabilities`. CleverScript decides; OS alarms stay outside `@relay/jobs`. See clevos [`SCHEDULER.md`](../../clevos/docs/SCHEDULER.md). |
+| `@relay/components` | In-memory app/widget/CE/native catalog: `list`, `get`, `filter({ kind })`, `tags`, `register`, `capabilities`. Lazy one-shot seed from tip `components.json` on first read if empty. No per-render I/O. See clevos [`COMPONENTS.md`](../../clevos/docs/COMPONENTS.md). |
 
 **`fetch` binary bodies:** pass `{ responseType: 'base64' }` in options; response may include **`base64`** + **`contentType`** (web XHR). Used by `@relay/tts.synthesize` for Piper `POST /tts`.
 

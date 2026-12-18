@@ -15,7 +15,7 @@ Relay **supports** park- (or app-) authored natives the way React Native support
 
 **Use a park native when** the UI is reusable across screens or OS surfaces, needs continuous animation or media, or repeatedly fails soft-hydrate / CleverScript constraints (no `document`, expensive full-hook re-renders, SSR module drops).
 
-**Keep CleverScript for** orchestration — state, routing, general wiring, querying — not pixel-level controls.
+**Keep CleverScript for** orchestration — state, routing, general wiring, querying — not low-level paint controls. Cross-host bar is **experience recognition** (same designed UI/UX), not pixel identity — [`STYLE_RESOLUTION.md`](STYLE_RESOLUTION.md).
 
 See also [`RELAY_CLEVERSCRIPT_REACT_RENDERING.md`](../../relay-gateway/docs/RELAY_CLEVERSCRIPT_REACT_RENDERING.md) and this runtime’s [`CLEVERSCRIPT.md`](CLEVERSCRIPT.md).
 
@@ -31,6 +31,8 @@ Under the park tip, e.g. `hooks/client/native/`:
 | `registry.host.js` | Registers tag → builder with the web host (optional; tip inject may load hosts directly) |
 
 Module resolution prefers `Foo.<platform>.js` then `Foo.js` (see relay-runtime host resolve).
+
+Product **listability** (apps + widgets + CE tags for pickers) lives in the park tip [`components.json`](../../clevos/tips/clevos-home/components.json) and runtime `@relay/components` (in-memory). Park host builders remain registration-time (`registerParkNative`); the catalog does not replace builders — see clevos [`COMPONENTS.md`](../../clevos/docs/COMPONENTS.md).
 
 ## Registration (web)
 

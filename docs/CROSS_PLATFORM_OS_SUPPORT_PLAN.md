@@ -7,15 +7,17 @@ Historical notes below still mention Windows/macOS Skia; those chapters are **no
 
 **Rendering strategy:** Theme styling is **compiled into relay-runtime** via the **themed-styler** path crate ([POLICY.md](POLICY.md)) — no separate npm/WASM consumer artifact. No webview, no Tauri.
 
+**Product bar:** **experience recognition** across hosts (compete with Flutter / React Native as a one-stop authoring + render stack) — not pixel identity. Same tip should feel like *the designed interface* on native Android / tip-host as on web for the same mode (phone vs desktop). Locked in [`STYLE_RESOLUTION.md`](STYLE_RESOLUTION.md) and [`relay-os/VISION.md`](../../relay-os/VISION.md). Orientation briefing: [`relay-os/docs/CROSS_PLATFORM_STACK.md`](../../relay-os/docs/CROSS_PLATFORM_STACK.md).
+
 ---
 
 ## 1. Current State Summary
 
-**Testing:** [ANDROID_WEB_TEST.md](ANDROID_WEB_TEST.md) — in-tree Android APK + wasm-test, same hooks, web is the visual standard. Skip native desktop UI. Agents must keep that doc current as testing progresses.
+**Testing:** [ANDROID_WEB_TEST.md](ANDROID_WEB_TEST.md) — in-tree Android APK + wasm-test, same hooks; web is the **authoring / recognition reference** (not a pixel SoT). Skip native desktop UI as product path. Agents must keep that doc current as testing progresses.
 
 | Platform | Status | Notes |
 |----------|--------|-------|
-| **Web (WASM)** | ✅ Working | `examples/wasm-test` + `relay-client-web`; **visual gold standard** (CSS / Tailwind subset) |
+| **Web (WASM)** | ✅ Working | `examples/wasm-test` + `relay-client-web`; **experience reference** for recognition QA |
 | **Android (runtime test APK)** | 🔧 In tree | `android-demo/` — build with `scripts/build-install-demo.sh`. Finish gaps here; compare to wasm-test. |
 | **Android (product)** | Wired | `relay-client-android` full RelayClient; consumes **Rust** `librelay_runtime.so` (not npm) |
 | **Desktop** | Web only | Packaged/browser web client. **No** Windows/macOS from-scratch native UI (too costly; Android already has view libraries). Linux `relay-runtime-desktop` exists but is not the product path. |
@@ -45,7 +47,17 @@ Android/desktop widgets — **deferred**; see gateway embed doc § Dependency po
 
 ## 2. Styling and Rendering Strategy
 
-### 2.0 Style Resolution: Core-Only (CRITICAL)
+### 2.0 Experience parity (CRITICAL)
+
+| Goal | Not a goal |
+|------|------------|
+| One tip → recognizable UI/UX on every host painter | Bit-identical pixels across WebKit/Firefox/Skia/Android views |
+| Mode-matched layout and interaction (mobile vs desktop) | Freezing ship until every CSS quirk ports |
+| Host painters improve over time under one resolve SoT | Per-OS layout forks for the same app |
+
+Native Android in this plan means **view apply** of resolved styles — not wrapping the web tip in a WebView and calling that parity.
+
+### 2.0b Style Resolution: Core-Only (CRITICAL)
 
 **All style handling must occur in relay-runtime core.** Platform glue (Android `.kt`, web host, desktop) must NOT interpret className or Tailwind classes.
 

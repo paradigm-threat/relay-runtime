@@ -1,4 +1,5 @@
 //! ES6 builtins + @relay/* smoke tests for CleverScript host helpers.
+//! Includes `@relay/schedule` day-desk / hostname gating regressions.
 
 use relay_runtime::host::{host_fetch_object, Host, HostHandle, MockHost};
 use relay_runtime::run_state::{
@@ -505,6 +506,97 @@ export default function App() {
                 "relay-pop-image|relay-image-gallery|/poster.jpg|1|0|1|img--a-png|/hi.png",
                 "{s}"
             );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn relay_schedule_parse_filter_assignment() {
+    std::env::set_var("CLEVOS_SERVER_ID", "ari-laptop");
+    let src = r#"
+import {
+  computerName, validAt, parseDayMarkdown, filterForHost, hostsMatch,
+  assignmentFor, shouldRegisterOs, capabilities
+} from '@relay/schedule';
+export default function App() {
+  const md = '<ct-schedule at="07:00" action="play" hosts="ari-laptop,living-room-tv"><ct-playlist title="A" src="x"></ct-playlist></ct-schedule>\n'
+    + '<ct-schedule at="10:00" action="play"><ct-playlist title="B" src="y"></ct-playlist></ct-schedule>\n'
+    + '<ct-schedule at="25:99" action="play"><ct-playlist title="bad" src="z"></ct-playlist></ct-schedule>';
+  const all = parseDayMarkdown(md);
+  const mine = filterForHost(all, computerName());
+  const nobi = filterForHost(all, 'nobiserv');
+  const auto = {
+    schedules: {
+      day: {
+        path: 'hooks/client/schedules/day.md',
+        assignments: [
+          { server: 'nobiserv', mode: 'broadcast' },
+          { server: 'ari-laptop', mode: 'local' }
+        ]
+      }
+    }
+  };
+  const asg = assignmentFor(auto, computerName());
+  const caps = capabilities();
+  return computerName()
+    + '|' + (validAt('10:00') ? '1' : '0')
+    + '|' + (validAt('25:00') ? '1' : '0')
+    + '|' + ('' + all.length)
+    + '|' + ('' + mine.length)
+    + '|' + ('' + nobi.length)
+    + '|' + (hostsMatch(['ari-laptop'], 'ari-laptop') ? '1' : '0')
+    + '|' + (asg && asg.mode === 'local' ? '1' : '0')
+    + '|' + (shouldRegisterOs(asg.mode) ? '1' : '0')
+    + '|' + (shouldRegisterOs('broadcast') ? '1' : '0')
+    + '|' + (caps && caps.jobsScheduleIsCooperativeOnly ? '1' : '0');
+}
+"#;
+    let program = parse(src).expect("parse");
+    let analysis = analyze(&program).expect("analyze");
+    struct RelayHost;
+    impl Host for RelayHost {
+        fn fetch(&self, url: &str, _: Option<&Value>) -> Result<Value, String> {
+            Ok(host_fetch_object(true, 200.0, format!("body:{url}"), None))
+        }
+        fn navigate(&self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn create_element(
+            &self,
+            tag: &str,
+            props: &Value,
+            children: &[Value],
+        ) -> Result<Value, String> {
+            Ok(Value::Object(
+                [
+                    ("type".into(), Value::String("element".into())),
+                    ("tag".into(), Value::String(tag.into())),
+                    ("props".into(), props.clone()),
+                    ("children".into(), Value::Array(children.to_vec())),
+                ]
+                .into_iter()
+                .collect(),
+            ))
+        }
+        fn load_module(&self, path: &str) -> Result<Value, String> {
+            relay_runtime::relay_modules::try_load_relay_module(path)
+                .ok_or_else(|| format!("missing {path}"))
+        }
+        fn log(&self, _: &str, _: &str) {}
+    }
+    let host: HostHandle = Rc::new(RefCell::new(RelayHost));
+    let mut rt = Runtime::new(program, analysis).with_host(host);
+    inject_standard_builtins(&rt);
+    let exports = rt.get_module_exports().expect("exports");
+    let f = match exports {
+        Value::Object(o) => o.get("default").cloned().unwrap(),
+        _ => panic!(),
+    };
+    let out = rt.call_value(&f, &[]).expect("call");
+    match out {
+        Value::String(s) => {
+            assert_eq!(s, "ari-laptop|1|0|2|2|1|1|1|1|0|1", "{s}");
         }
         other => panic!("{other:?}"),
     }

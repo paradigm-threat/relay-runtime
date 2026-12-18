@@ -2,9 +2,9 @@
 
 **Canonical tester doc for this crate.** Keep it current: if you change Android/web test behavior, update **Current state**, **Next steps**, and the **Progress log** in the same change (see [Agent instructions](#agent-instructions)).
 
-Last reviewed: **2026-10-05**.
+Last reviewed: **2026-12-06**.
 
-This is the build-and-compare loop. Do **not** start in the product Android client. Runtime first, same **client hooks** on web and Android, **web is the visual standard**.
+This is the build-and-compare loop. Do **not** start in the product Android client. Runtime first, same **client hooks** on web and **native** Android (views — not WebView). **Web is the authoring / recognition reference**, not a pixel SoT — see [`STYLE_RESOLUTION.md`](STYLE_RESOLUTION.md) § Experience parity.
 
 Glossary (app vs APK, client vs server hooks, `.relay.yaml`, why CleverScript): **[TERMINOLOGY.md](TERMINOLOGY.md)**.
 
@@ -66,7 +66,7 @@ export default function run(ctx, next) {
 | **In-tree test APK** | Exists | `android-demo/` — `./scripts/build-install-demo.sh` installs `com.clevertree.relayruntime.demo`. Entry `hooks/app.jsx`. JNI, `HookRenderer`, `VNodeRenderer` (text, color, padding, radius, flex via LinearLayout). |
 | **Web test app** | Exists | `examples/wasm-test/` — `./scripts/test-wasm.sh` → `http://localhost:8765/examples/wasm-test/`. |
 | **Hook sync** | Incomplete | Demo JSX lives in both `android-demo/src/main/assets/hooks/` and `examples/wasm-test/hooks/`. **SoT is wasm-test.** Run `./scripts/sync-hooks.sh` to copy into the APK assets. Do not use product `relay-client-web` as the demo SoT. |
-| **Visual parity** | **Not signed off** | APK and wasm-test have not been compared section-by-section (text, theme tokens, flex, spacing). That is the current gate. |
+| **Experience parity** | **Not signed off** | Recognition gate: APK (native views, not WebView) vs wasm-test for shared `hooks/app.jsx` — same hierarchy, tokens, spacing intent, controls, flow. **Not** pixel-identical. See [`STYLE_RESOLUTION.md`](STYLE_RESOLUTION.md) § Experience parity. |
 | **Product client** | Separate | `relay-client-android` flavors `relay` and `flashback`. Copies `.so` after `scripts/build-android.sh`. Not the visual harness. Flashback’s Android hosts are checked in that park (`android-hosts.test.mjs`); shell resolution is `RemoteHookSessionTest`. |
 | **Desktop native** | Skipped | No Windows/macOS from-scratch UI. Desktop = web browser (or packaged web app). |
 | **iOS** | Later | Same native-prop translation as Android. |
@@ -138,13 +138,15 @@ Update this list when an item lands (date + one-line result). Do not leave stale
 | # | Item | Status |
 |---|------|--------|
 | 1 | Confirm device/emulator; `build-install-demo.sh` launches without crash | **Now** |
-| 2 | Screenshot/walk wasm-test vs APK for `hooks/app.jsx` sections (text + styles) | **Now** |
+| 2 | Walk wasm-test vs native APK for `hooks/app.jsx` — recognition checklist (structure, tokens, spacing intent, controls); screenshots as notes only, not pixel diffs | **Now** |
 | 3 | Unify hook SoT: wasm-test → android-demo via `./scripts/sync-hooks.sh` | **Now** — script rewritten; still run it after hook edits |
 | 4 | Fix mismatches in runtime or `VNodeRenderer` apply map; add a regression hook if needed | Open |
 | 5 | Document remaining CSS-subset gaps (unsupported on native by design) | Open |
-| 6 | Re-sync `.so` into `relay-client-android` only after demo ≈ web | Blocked on 2–4 |
+| 6 | Re-sync `.so` into `relay-client-android` only after demo passes recognition vs web | Blocked on 2–4 |
 | 7 | iOS native-prop host (same contract) | Later |
 | 8 | Windows/macOS native UI | **Won’t do** — desktop web |
+| 9 | **MarkdownRenderer fixture** — `harness/si_markdown_fixture.md` + md2ast / `RELAY_PERF_MD_*` on ANDROID_WEB_TEST | **Now** — fixture landed; wire demo hook walk |
+| 10 | Product D SI one-to-one — native SI default vs WebView SI alternate in `net.clevertree.clevos` | Tracked in [`relay-os/docs/ANDROID_ONE_TO_ONE.md`](../../relay-os/docs/ANDROID_ONE_TO_ONE.md) |
 
 ---
 
@@ -152,12 +154,14 @@ Update this list when an item lands (date + one-line result). Do not leave stale
 
 Append dated bullets when testing moves. Newest first.
 
-- **2026-10-05** — Native style resolve applies theme `@media (min-width)` / `@media (max-width)` from the host viewport width. A phone picks the mobile padding block. Welcome overlay still comes from the web host, not the live Android stub. `hooks/app.jsx` visual parity is still unsigned.
-- **2026-10-05** — Android apply: multi-value padding/margin split into edges, row children wrap on the main axis, numeric min size and presentational width/height are honored, page background paints the scroll. Welcome overlay still comes from the web host, not the live Android stub. `hooks/app.jsx` visual parity is still unsigned.
-- **2026-10-05** — Product APKs are two flavors. Flashback example contract is the park’s `android-hosts.test.mjs` plus `RemoteHookSessionTest`. `hooks/app.jsx` visual parity is still unsigned.
+- **2026-12-06** — Lane B Markdown harness fixture: `android-demo/.../harness/si_markdown_fixture.md` + wasm-test copy. Profile D product SI/video renderer prefs documented in `relay-os/docs/ANDROID_ONE_TO_ONE.md` (native default; WebView alternate).
+- **2026-12-05** — Parity bar reframed to **experience recognition** (not pixels); aligns with [`STYLE_RESOLUTION.md`](STYLE_RESOLUTION.md) and [`relay-os/VISION.md`](../../relay-os/VISION.md). `hooks/app.jsx` recognition still unsigned.
+- **2026-10-05** — Native style resolve applies theme `@media (min-width)` / `@media (max-width)` from the host viewport width. A phone picks the mobile padding block. Welcome overlay still comes from the web host, not the live Android stub. `hooks/app.jsx` experience parity is still unsigned.
+- **2026-10-05** — Android apply: multi-value padding/margin split into edges, row children wrap on the main axis, numeric min size and presentational width/height are honored, page background paints the scroll. Welcome overlay still comes from the web host, not the live Android stub. `hooks/app.jsx` experience parity is still unsigned.
+- **2026-10-05** — Product APKs are two flavors. Flashback example contract is the park’s `android-hosts.test.mjs` plus `RemoteHookSessionTest`. `hooks/app.jsx` experience parity is still unsigned.
 - **2026-08-15** — GitLab gateway project is `clevertree/relay-gateway`. `sync-hooks.sh` copies wasm-test → android-demo (not client-web / hook-transpiler).
 - **2026-08-15** — Terminology: client vs server hooks, `.relay.yaml` apps, why CleverScript (no Hermes/JS on Android; Rust helpers; CS is routing/orchestration). Repos table: `clevertree/relay` monorepo is archived.
-- **2026-08-15** — Tester doc created. APK + wasm-test exist; visual parity not signed off; hook sync still points at relay-client-web.
+- **2026-08-15** — Tester doc created. APK + wasm-test exist; experience parity not signed off; hook sync still points at relay-client-web.
 
 ---
 
@@ -174,6 +178,7 @@ Append dated bullets when testing moves. Newest first.
 - [POLICY.md](POLICY.md) — no JS engine on the hook path
 - [CROSS_PLATFORM_OS_SUPPORT_PLAN.md](CROSS_PLATFORM_OS_SUPPORT_PLAN.md)
 - [STYLE_RESOLUTION.md](STYLE_RESOLUTION.md)
+- [CROSS_PLATFORM_STACK.md](../../relay-os/docs/CROSS_PLATFORM_STACK.md) — profiles, painters, sizes
 - [WEB_WASM_HOST.md](WEB_WASM_HOST.md)
 - [NEXT_STEPS.md](NEXT_STEPS.md)
 - Gateway: [SERVER_HOOKS.md](../../relay-gateway/docs/SERVER_HOOKS.md), [CS_HOST_HELPERS.md](../../relay-gateway/docs/CS_HOST_HELPERS.md)
@@ -183,17 +188,17 @@ Append dated bullets when testing moves. Newest first.
 
 ## Agent instructions
 
-**Any agent or LLM working on Android, JNI, `android-demo`, wasm-test hooks, or visual parity MUST update this file in the same change** (do not wait for a later “docs pass”).
+**Any agent or LLM working on Android, JNI, `android-demo`, wasm-test hooks, or experience parity MUST update this file in the same change** (do not wait for a later “docs pass”).
 
 When you:
 
 - land or close a **Next steps** row — set Status (`Done YYYY-MM-DD` / `Now` / `Blocked: …`) and add a **Progress log** bullet
 - discover a **gap** (missing tag, style key, crash, hook drift) — add it to Next steps or Current state; do not only mention it in chat
-- **sign off** a demo section vs web — say which sections matched; bump Last reviewed
+- **sign off** a demo section vs web — say which sections pass the **recognition** checklist (not pixel match); bump Last reviewed
 - change **commands**, package id, entry hook, or log tag — fix the Testing plan snippets here
 - finish hook SoT unification — rewrite the Hook sync row so it is no longer “Incomplete”
 - change hook **roles**, `.relay.yaml` paths, or client vs server meaning — update **[TERMINOLOGY.md](TERMINOLOGY.md)** and the **examples in this file**
 
-Do **not** mark visual parity signed off unless Android was compared to wasm-test on a device/emulator for the shared `app.jsx` (or successor) sections. Do **not** treat `relay-client-android` as proof of runtime correctness.
+Do **not** mark experience parity signed off unless native Android was compared to wasm-test on a device/emulator for the shared `app.jsx` (or successor) sections under the recognition bar in [`STYLE_RESOLUTION.md`](STYLE_RESOLUTION.md). Do **not** treat `relay-client-android` as proof of runtime correctness. Do **not** require pixel-identical screenshots.
 
 Keep the doc **generic** (no named testers). Keep Current state a table, Next steps a table, Progress log dated.

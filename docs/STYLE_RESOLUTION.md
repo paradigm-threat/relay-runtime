@@ -1,10 +1,25 @@
 # Style Resolution
 
-*Last updated: 2026-09-12 (ET)*
+*Last updated: 2026-12-05 (ET)*
 
 ## Overview
 
-**themed-styler** is the single source for theme tokens and class → style maps. How the host **applies** those styles differs by platform:
+**themed-styler** is the single source for theme tokens and class → style maps. Hosts **apply** those styles differently; the product bar is experience recognition, not pixels.
+
+### Experience parity (product bar)
+
+Cross-platform goal is **UI/UX recognition**, not pixel identity — same posture as Flutter / React Native “write once, feel like one product,” without rigidity.
+
+| Bar | Meaning |
+|-----|---------|
+| **Recognition test** | A designer who only saw the web (or responsive) tip recognizes the **native** host render (Android views / desktop tip-host / … — not “open the same URL in a WebView”) as *the interface they designed*. |
+| **Mode parity** | Same **rendering mode** should behave alike: phone-width vs desktop-width, light/dark, density — layout intent, hierarchy, controls, and interaction flow. |
+| **Performance feel** | Comparable responsiveness for that mode; hosts may differ in engine, not in “this screen is a different app.” |
+| **Non-goals** | Bit-identical pixels, matching every browser CSS quirk, or freezing host painters until frames match. |
+
+Hosts improve over time under this contract. Web remains a convenient **authoring / QA reference**, not a pixel SoT. Product vision lock: [`relay-os/VISION.md`](../../relay-os/VISION.md) § Cross-platform UI. Stack briefing (profiles, Rust reuse, Windows vs Ubuntu, sizes): [`relay-os/docs/CROSS_PLATFORM_STACK.md`](../../relay-os/docs/CROSS_PLATFORM_STACK.md). Android gate language: [`ANDROID_WEB_TEST.md`](ANDROID_WEB_TEST.md).
+
+### Apply model by platform
 
 | Platform | Apply model | Theme toggle without CleverScript remount |
 |----------|-------------|-------------------------------------------|
